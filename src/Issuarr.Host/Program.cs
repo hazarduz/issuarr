@@ -22,6 +22,7 @@ using Issuarr.Core.Organizer;
 using Issuarr.Core.Providers;
 using Issuarr.Core.RootFolders;
 using Issuarr.Core.Titles;
+using Issuarr.Core.Updates;
 using Issuarr.Host.Api.V1;
 using Issuarr.Host.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -36,8 +37,13 @@ public class Program
     public static DateTime StartTime { get; } = DateTime.UtcNow;
     public static bool IsDemo { get; private set; }
 
-    public static void Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
+        if (args.Any(a => string.Equals(a, "--self-update", StringComparison.OrdinalIgnoreCase)))
+        {
+            return await SelfUpdateRunner.RunAsync();
+        }
+
         var folders = AppFolders.Resolve(args);
         var config = new ConfigFile(folders);
         var logBuffer = new LogBuffer(500);
@@ -61,6 +67,14 @@ public class Program
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IDatabase>(new Database(folders));
         services.AddSingleton<IBackupService, BackupService>();
+        services.AddSingleton<IDockerSocketClient>(_ => new DockerSocketClient());
+        services.AddSingleton<IUpdateService>(sp => new UpdateService(
+            sp.GetRequiredService<IConfigService>(),
+            sp.GetRequiredService<IDockerSocketClient>(),
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<IClock>(),
+            sp.GetRequiredService<ILogger<UpdateService>>(),
+            SystemController.Version));
 
         // Library
         services.AddSingleton<ITitleRepository, TitleRepository>();
@@ -282,6 +296,7 @@ public class Program
         });
 
         log.LogInformation("Listening on http://{Bind}:{Port}{UrlBase}", bind, config.Port, config.UrlBase);
-        app.Run();
+        await app.RunAsync();
+        return 0;
     }
 }

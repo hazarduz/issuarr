@@ -37,6 +37,11 @@ public interface IConfigService
     int MinimumSeeders { get; }
     bool AutoRedownloadFailed { get; }
     bool RemoveCompletedDownloads { get; }
+    string UpdateRepo { get; }
+    string UpdateGithubToken { get; }
+    bool AutoCheckUpdates { get; }
+    bool AutoInstallUpdates { get; }
+    string LastUpdateResult { get; }
 }
 
 public class ConfigService(IDatabase db) : IConfigService
@@ -66,6 +71,11 @@ public class ConfigService(IDatabase db) : IConfigService
         ["minimumSeeders"] = "1",
         ["autoRedownloadFailed"] = "true",
         ["removeCompletedDownloads"] = "false",
+        ["updateRepo"] = "hazarduz/issuarr",
+        ["updateGithubToken"] = "",
+        ["autoCheckUpdates"] = "true",
+        ["autoInstallUpdates"] = "false",
+        ["lastUpdateResult"] = "",
     };
 
     private Dictionary<string, string>? _cache;
@@ -132,4 +142,9 @@ public class ConfigService(IDatabase db) : IConfigService
     public int MinimumSeeders => GetInt("minimumSeeders");
     public bool AutoRedownloadFailed => GetBool("autoRedownloadFailed");
     public bool RemoveCompletedDownloads => GetBool("removeCompletedDownloads");
+    public string UpdateRepo => Get("updateRepo");
+    public string UpdateGithubToken => Get("updateGithubToken");
+    public bool AutoCheckUpdates => GetBool("autoCheckUpdates");
+    public bool AutoInstallUpdates => GetBool("autoInstallUpdates");
+    public string LastUpdateResult => Get("lastUpdateResult");
 }

@@ -31,6 +31,7 @@
 - [x] Forms/Basic login, local-network bypass, API key
 - [x] User accounts with invite links, Reader and Admin roles, per-user reading progress and KOReader sync
 - [x] Live application logs viewer and one-click SQLite + config backups
+- [x] Automatic OTA updates via Docker socket with release notes modal, update banner, scheduled checks, and automatic rollback
 
 ## Next
 - [ ] Editable quality profiles (currently four built-in profiles)

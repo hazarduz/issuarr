@@ -82,6 +82,8 @@ services:
       - ./config:/config
       # Use the same /data layout as your download client so hardlinks work.
       - /path/to/data:/data
+      # Optional: enables one-click and automatic OTA updates from System -> Updates.
+      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - 8788:8788
     restart: unless-stopped
@@ -99,8 +101,9 @@ Then open `http://<your-server>:8788`.
 | --- | --- |
 | `/config` | Everything Issuarr saves: `config.xml` (port, API key, login), `issuarr.db` (library, history, users, reading progress), `MediaCover/` (custom and cached covers) and `keys/` (keeps logins valid across restarts). Back this folder up. |
 | `/data` (or any path you like) | Your comics, magazines and books, plus the download client's download folder. Point Issuarr's root folders here. |
+| `/var/run/docker.sock` *(optional)* | Enables one-click and scheduled automatic OTA updates from **System → Updates**. Issuarr spawns a detached helper container to pull the new image, recreate the container preserving your volumes/networks/env vars, verify startup, and automatically roll back if anything fails. |
 
-**Updating:** pull the new image and recreate the container. In Portainer, open the stack, pick **Pull and redeploy** (or update the stack with "re-pull image" on). Database changes are applied automatically on start.
+**Updating:** With `/var/run/docker.sock` mounted, Issuarr checks GitHub Releases automatically, shows an update banner when a new version is out, and lets you click **Update now** in **System → Updates** (or toggle **Install updates automatically (OTA)** for hands-free updates). Without the socket mounted, pull the new image and recreate the container (`docker compose pull && docker compose up -d`, or **Pull and redeploy** in Portainer). Database changes are applied automatically on start.
 
 **Environment variables**
 
@@ -109,6 +112,8 @@ Then open `http://<your-server>:8788`.
 | `TZ` | `Etc/UTC` | Time zone for dates and the calendar. |
 | `ISSUARR_DEMO` | `false` | `true` seeds a sample library into an empty database. |
 | `ISSUARR_DATA` | `/config` in Docker | Where `config.xml` and the database live. `--data=/path` on the command line does the same. |
+| `ISSUARR_CONTAINER` | *(auto)* | Container name override for OTA updates if you set a custom Docker hostname. |
+| `DOCKER_SOCKET` | `/var/run/docker.sock` | Custom Docker/Podman socket path for OTA updates. |
 
 ### Image tags
 

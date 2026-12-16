@@ -26,7 +26,7 @@ public record HostConfigResource
 public class ConfigController(IConfigService config, ConfigFile file) : ControllerBase
 {
     private const string Hidden = "********";
-    private static readonly string[] Secrets = ["comicVineApiKey", "metronPassword", "googleBooksApiKey", "kosyncKey"];
+    private static readonly string[] Secrets = ["comicVineApiKey", "metronPassword", "googleBooksApiKey", "kosyncKey", "updateGithubToken"];
 
     /// <summary>Media management, metadata and download handling settings.</summary>
     [HttpGet]
@@ -40,6 +40,8 @@ public class ConfigController(IConfigService config, ConfigFile file) : Controll
         {
             values.Remove(key);
         }
+
+        values.Remove("lastUpdateResult");
 
         // KOReader authenticates with the MD5 of the password, so that's what's stored; the key
         // itself can only be set by choosing a password.

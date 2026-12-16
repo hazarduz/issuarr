@@ -10,6 +10,10 @@ services:
       - ./config:/config
       # Use the same /data layout as your download client so hardlinks work.
       - /path/to/data:/data
+      # Enables one-click and automatic OTA updates from System -> Updates
+      # (pulls the new image and recreates this container with automatic rollback).
+      # Remove this line to update manually with `docker compose pull && docker compose up -d`.
+      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - 8788:8788
     restart: unless-stopped

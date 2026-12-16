@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { queue, titles, kindLabel, stats } from '../data/mock';
 import { Cover } from './Cover';
+import { AutoUpdateCheck } from './AutoUpdateCheck';
 import { api, canManage, currentUser, isConnected, serverInfo, type HealthItem } from '../data/api';
 import { useLibraryVersion } from '../data/store';
 
@@ -392,7 +393,7 @@ export function Layout() {
         })}
 
         <div className="sidebar-footer">
-          <div style={{ fontWeight: 600, color: 'var(--text)' }}>Issuarr v{serverInfo()?.version ?? '0.2.0'}</div>
+          <div style={{ fontWeight: 600, color: 'var(--text)' }}>Issuarr v{serverInfo()?.version ?? '0.3.0'}</div>
           <div className="row">
             <span>Library</span>
             <span>{titles.length} titles</span>
@@ -407,6 +408,7 @@ export function Layout() {
       <main className="main">
         <Outlet />
       </main>
+      <AutoUpdateCheck />
     </div>
   );
 }

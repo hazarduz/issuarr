@@ -2,6 +2,15 @@
 
 All notable changes to Issuarr are documented in this file.
 
+## [0.3.0] - 2026-12-16
+
+### Automatic OTA Updates
+- **Native Docker OTA Engine**: Added `DockerSocketClient`, `SelfUpdateRunner` (`dotnet Issuarr.dll --self-update`), and `UpdateService` modeled on GameVault's detached helper-container architecture. When `/var/run/docker.sock` is mounted, Issuarr spawns a one-shot helper container that pulls the newest image, recreates the running container while preserving user config/volumes/networks, verifies startup/health, and automatically rolls back to the previous container if startup fails.
+- **GitHub Releases Integration**: Added admin-only endpoints (`GET /api/v1/update/status`, `GET /api/v1/update/check`, `POST /api/v1/update/apply`) with semver comparison, multi-release changelog aggregation, rate-limit reset reporting, and optional private-repo GitHub token support (masked in config API).
+- **Scheduled Checks & Optional Auto-Install**: Added a 6-hour scheduled `CheckForUpdate` task that detects new releases automatically and, when **Install updates automatically (OTA)** is enabled in Docker mode, triggers a hands-free update.
+- **Updates UI & Notification Banner**: Added `UpdatesPanel` on **System** (version/mode status, release notes modal, one-click **Update now** with live restart polling and step logs, repository/token configuration, and auto-check/auto-install toggles) plus a dismissible `AutoUpdateCheck` banner when an admin opens Issuarr and a newer release is available.
+- **Docker Compose**: Added optional `/var/run/docker.sock:/var/run/docker.sock` mount to `docker-compose.yml` and documented OTA configuration in `README.md`.
+
 ## [0.2.0] - 2026-12-16
 
 ### Backend Framework & Performance

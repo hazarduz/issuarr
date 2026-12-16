@@ -42,8 +42,9 @@ public static class CommandNames
     public const string RssSync = "RssSync";
     public const string ProcessDownloads = "ProcessDownloads";
     public const string RenameTitle = "RenameTitle";
+    public const string CheckForUpdate = "CheckForUpdate";
 
-    public static readonly string[] All = [RefreshTitle, RefreshAll, TitleSearch, IssueSearch, MissingSearch, RssSync, ProcessDownloads, RenameTitle];
+    public static readonly string[] All = [RefreshTitle, RefreshAll, TitleSearch, IssueSearch, MissingSearch, RssSync, ProcessDownloads, RenameTitle, CheckForUpdate];
 }
 
 public interface ICommandService
@@ -205,6 +206,9 @@ public class CommandService(IServiceProvider services, ILogger<CommandService> l
             case CommandNames.RenameTitle:
                 var renamed = Get<ITitleManagementService>().Rename(cmd.TitleId ?? throw new ArgumentException("titleId is required"), cmd.IssueIds);
                 return $"{renamed} file{(renamed == 1 ? "" : "s")} renamed";
+
+            case CommandNames.CheckForUpdate:
+                return await Get<Updates.IUpdateService>().RunScheduledCheckAsync(ct);
 
             default:
                 throw new ArgumentException($"Unknown command: {cmd.Name}");

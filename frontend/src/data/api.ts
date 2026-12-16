@@ -711,3 +711,46 @@ export const users = {
   changePassword: (current: string, password: string) => request('/me/password', json('PUT', { current, password })),
   setKoSyncPassword: (password: string | null) => request('/me/kosync', json('PUT', { password })),
 };
+
+export interface ReleaseChange {
+  version: string;
+  tag: string;
+  name: string;
+  notes: string;
+  publishedAt?: string;
+  url: string;
+}
+
+export interface UpdateCheckResult {
+  current: string;
+  latest?: ReleaseChange;
+  changes: ReleaseChange[];
+  mode: 'docker' | 'manual';
+}
+
+export interface LastUpdateResult {
+  ok: boolean | null;
+  message: string;
+  target?: string;
+  version?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  steps?: string[];
+}
+
+export interface UpdateStatusResult {
+  mode: 'docker' | 'manual';
+  version: string;
+  running: boolean;
+  last?: LastUpdateResult;
+  repo: string;
+  autoCheck: boolean;
+  autoInstall: boolean;
+  hasToken: boolean;
+}
+
+export const updates = {
+  status: () => request<UpdateStatusResult>('/update/status'),
+  check: () => request<UpdateCheckResult>('/update/check'),
+  apply: (version: string) => request<{ message: string }>('/update/apply', json('POST', { version })),
+};

@@ -26,6 +26,7 @@ public class Scheduler(ICommandService commands, IConfigService config, IIndexer
         new() { Name = CommandNames.ProcessDownloads, Label = "Check download queue", Interval = TimeSpan.FromMinutes(1), NextRun = DateTime.UtcNow.AddSeconds(15) },
         new() { Name = CommandNames.RssSync, Label = "RSS Sync", Interval = TimeSpan.FromMinutes(15), NextRun = DateTime.UtcNow.AddMinutes(2) },
         new() { Name = CommandNames.RefreshAll, Label = "Refresh metadata", Interval = TimeSpan.FromHours(12), NextRun = DateTime.UtcNow.AddMinutes(10) },
+        new() { Name = CommandNames.CheckForUpdate, Label = "Check for updates", Interval = TimeSpan.FromHours(6), NextRun = DateTime.UtcNow.AddMinutes(5) },
     ];
 
     public IReadOnlyList<ScheduledTask> Tasks()
@@ -51,6 +52,11 @@ public class Scheduler(ICommandService commands, IConfigService config, IIndexer
                 }
 
                 if (task.Name == CommandNames.ProcessDownloads && !clients.All().Any(c => c.Enable))
+                {
+                    continue;
+                }
+
+                if (task.Name == CommandNames.CheckForUpdate && !config.AutoCheckUpdates)
                 {
                     continue;
                 }

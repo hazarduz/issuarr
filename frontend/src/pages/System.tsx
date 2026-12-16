@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { Grow, Sep, Tool, Toolbar } from '../components/Toolbar';
+import { UpdatesPanel } from '../components/UpdatesPanel';
 import {
   api,
   formatBytes,
@@ -190,7 +191,7 @@ export default function System() {
             <div className="k">
               <Info size={15} /> Version
             </div>
-            <div className="v">{serverInfo()?.version ?? '0.2.0'}</div>
+            <div className="v">{serverInfo()?.version ?? '0.3.0'}</div>
           </div>
         </div>
 
@@ -218,6 +219,8 @@ export default function System() {
             ))
           )}
         </div>
+
+        {isConnected() && <UpdatesPanel />}
 
         {isConnected() && backupUrl && (
           <div className="card" style={{ marginBottom: 22 }}>
