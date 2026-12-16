@@ -7,6 +7,7 @@ import { UsersSettings } from '../components/UsersSettings';
 import { useToast } from '../components/Toast';
 import { Grow, Tool, Toolbar } from '../components/Toolbar';
 import { api, formatBytes, isConnected, kosyncUrl, opdsUrl, serverInfo, type HostConfig, type QualityProfile, type RootFolder } from '../data/api';
+import { useDocumentTitle } from '../data/store';
 
 const sections = [
   { id: 'media', label: 'Media Management' },
@@ -549,6 +550,7 @@ export default function Settings() {
   const { section = 'media' } = useParams();
   const toast = useToast();
   const current = sections.find((s) => s.id === section) ?? sections[0];
+  useDocumentTitle(`Settings · ${current.label}`);
   const cfg = useConfig();
   const [host, setHostState] = useState<HostConfig | null>(null);
   const [savedHost, setSavedHost] = useState<HostConfig | null>(null);
@@ -565,7 +567,8 @@ export default function Settings() {
   const hostDirty = host != null && savedHost != null && JSON.stringify(host) !== JSON.stringify(savedHost);
   const dirty = cfg.dirty || hostDirty;
 
-  const save = async () => {
+  const save = useCallback(async () => {
+    if (!dirty || saving) return;
     setSaving(true);
     try {
       if (cfg.dirty) await cfg.save();
@@ -585,7 +588,27 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
-  };
+  }, [dirty, saving, cfg, hostDirty, host, savedHost, toast]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save();
+      }
+    };
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [dirty, save]);
 
   const showsSave = ['media', 'indexers', 'downloadclients', 'general'].includes(current.id);
 

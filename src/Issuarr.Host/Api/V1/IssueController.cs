@@ -89,7 +89,8 @@ public class IssueController(IIssueRepository issues, IIssueFileRepository files
         }
 
         var fileMap = files.GetByTitle(titleId).ToDictionary(f => f.Id);
-        return issues.GetByTitle(titleId).Select(i => mapper.Issue(i, title, fileMap)).ToList();
+        var pendingIds = mapper.PendingIssueIds();
+        return issues.GetByTitle(titleId).Select(i => mapper.Issue(i, title, fileMap, pendingIds: pendingIds)).ToList();
     }
 
     [HttpPut("monitor")]
@@ -118,7 +119,11 @@ public class CalendarController(IIssueRepository issues, IIssueFileRepository fi
         var to = (end ?? today.AddDays(28)).ToString("yyyy-MM-dd");
         var titleMap = titles.All().ToDictionary(t => t.Id);
         var fileMap = files.All().ToDictionary(f => f.Id);
-        return issues.Between(from, to).Select(i => mapper.Issue(i, titleMap[i.TitleId], fileMap)).ToList();
+        var pendingIds = mapper.PendingIssueIds();
+        return issues.Between(from, to)
+            .Where(i => titleMap.ContainsKey(i.TitleId))
+            .Select(i => mapper.Issue(i, titleMap[i.TitleId], fileMap, pendingIds: pendingIds))
+            .ToList();
     }
 }
 
@@ -132,11 +137,12 @@ public class WantedController(IIssueRepository issues, IIssueFileRepository file
     {
         var titleMap = titles.All().ToDictionary(t => t.Id);
         var fileMap = files.All().ToDictionary(f => f.Id);
+        var pendingIds = mapper.PendingIssueIds();
         return issues.WithFiles()
             .Where(i => titleMap.TryGetValue(i.TitleId, out var t) && t.Monitored && i.Monitored && fileMap.TryGetValue(i.IssueFileId!.Value, out var f)
                         && Issuarr.Core.Decisions.QualityProfiles.Get(t.QualityProfile) is { UpgradesAllowed: true } p && p.Rank(f.Format) > 0)
             .OrderByDescending(i => i.ReleaseDate)
-            .Select(i => mapper.Issue(i, titleMap[i.TitleId], fileMap))
+            .Select(i => mapper.Issue(i, titleMap[i.TitleId], fileMap, pendingIds: pendingIds))
             .ToList();
     }
 
@@ -145,8 +151,10 @@ public class WantedController(IIssueRepository issues, IIssueFileRepository file
     {
         var titleMap = titles.All().ToDictionary(t => t.Id);
         var noFiles = new Dictionary<int, IssueFile>();
+        var pendingIds = mapper.PendingIssueIds();
         return issues.Missing(DateTime.Today.ToString("yyyy-MM-dd"))
-            .Select(i => mapper.Issue(i, titleMap[i.TitleId], noFiles))
+            .Where(i => titleMap.ContainsKey(i.TitleId))
+            .Select(i => mapper.Issue(i, titleMap[i.TitleId], noFiles, pendingIds: pendingIds))
             .ToList();
     }
 }

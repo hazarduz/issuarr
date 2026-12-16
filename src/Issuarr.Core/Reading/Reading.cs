@@ -86,13 +86,20 @@ public static partial class ComicArchive
             return cached.Pages;
         }
 
-        using var archive = ArchiveFactory.OpenArchive(path);
-        var pages = archive.Entries
-            .Where(e => !e.IsDirectory && e.Key != null && ImageExtensions.Contains(Path.GetExtension(e.Key))
-                        && !e.Key.Split('/', '\\').Any(part => part.StartsWith('.') || part == "__MACOSX"))
-            .Select(e => e.Key!)
-            .OrderBy(k => k, NaturalComparer.Instance)
-            .ToList();
+        List<string> pages;
+        if (TryListZipPages(path, out var zipPages))
+        {
+            pages = zipPages;
+        }
+        else
+        {
+            using var archive = ArchiveFactory.OpenArchive(path);
+            pages = archive.Entries
+                .Where(e => !e.IsDirectory && IsPageKey(e.Key))
+                .Select(e => e.Key!)
+                .OrderBy(k => k, NaturalComparer.Instance)
+                .ToList();
+        }
 
         if (Cache.Count > 200)
         {
@@ -112,12 +119,85 @@ public static partial class ComicArchive
             return null;
         }
 
+        var key = pages[index];
+        if (TryReadZipEntry(path, key, out var zipBytes))
+        {
+            return (zipBytes, ContentType(key));
+        }
+
         using var archive = ArchiveFactory.OpenArchive(path);
-        var entry = archive.Entries.First(e => e.Key == pages[index]);
+        var entry = archive.Entries.FirstOrDefault(e => e.Key == key);
+        if (entry == null)
+        {
+            return null;
+        }
+
         using var stream = entry.OpenEntryStream();
         using var ms = new MemoryStream();
         stream.CopyTo(ms);
-        return (ms.ToArray(), ContentType(pages[index]));
+        return (ms.ToArray(), ContentType(key));
+    }
+
+    private static bool IsPageKey(string? key) =>
+        key != null
+        && ImageExtensions.Contains(Path.GetExtension(key))
+        && !key.Split('/', '\\').Any(part => part.StartsWith('.') || part == "__MACOSX");
+
+    private static bool TryListZipPages(string path, out List<string> pages)
+    {
+        if (!path.EndsWith(".cbz", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            pages = [];
+            return false;
+        }
+
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            pages = zip.Entries
+                .Where(e => !e.FullName.EndsWith('/') && IsPageKey(e.FullName))
+                .Select(e => e.FullName)
+                .OrderBy(k => k, NaturalComparer.Instance)
+                .ToList();
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            // Some .cbz files are actually RAR/7z archives with a .cbz extension; fall back to SharpCompress.
+            pages = [];
+            return false;
+        }
+    }
+
+    private static bool TryReadZipEntry(string path, string key, out byte[] data)
+    {
+        if (!path.EndsWith(".cbz", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            data = [];
+            return false;
+        }
+
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            var entry = zip.GetEntry(key);
+            if (entry == null)
+            {
+                data = [];
+                return false;
+            }
+
+            using var stream = entry.Open();
+            using var ms = new MemoryStream((int)Math.Clamp(entry.Length, 0, 64 * 1024 * 1024));
+            stream.CopyTo(ms);
+            data = ms.ToArray();
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            data = [];
+            return false;
+        }
     }
 
     public static string ContentType(string name) => Path.GetExtension(name).ToLowerInvariant() switch

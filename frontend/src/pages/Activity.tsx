@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast';
 import { Grow, Tool, Toolbar } from '../components/Toolbar';
 import { api, formatBytes, formatEta, isConnected, timeAgo, type BlocklistRecord, type HistoryRecord, type QueueRecord } from '../data/api';
 import { history as demoHistory, queue as demoQueue, titles } from '../data/mock';
-import { runCommand } from '../data/store';
+import { runCommand, useDocumentTitle } from '../data/store';
 
 const statusMeta: Record<QueueRecord['status'], { cls: string; label: string; icon: typeof Download }> = {
   downloading: { cls: 'info', label: 'Downloading', icon: Download },
@@ -380,6 +380,7 @@ export default function Activity() {
   const { pathname } = useLocation();
   const toast = useToast();
   const tab = pathname.endsWith('history') ? 'history' : pathname.endsWith('blocklist') ? 'blocklist' : 'queue';
+  useDocumentTitle(tab === 'queue' ? 'Queue' : tab === 'history' ? 'History' : 'Blocklist');
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
 

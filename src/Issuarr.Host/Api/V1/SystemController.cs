@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Reflection;
 using Issuarr.Core.Configuration;
+using Issuarr.Core.Diagnostics;
 using Issuarr.Core.HealthCheck;
 using Issuarr.Core.Jobs;
 using Issuarr.Core.Parser;
@@ -12,29 +14,55 @@ public record RootFolderResource(int Id, string Path, long? FreeSpace, bool Acce
 
 [ApiController]
 [Route("api/v1/system")]
-public class SystemController(AppFolders folders, ConfigFile config, IWebHostEnvironment env) : ControllerBase
+public class SystemController(AppFolders folders, ConfigFile config, IWebHostEnvironment env, LogBuffer logs, IBackupService backups) : ControllerBase
 {
     public static string Version =>
         typeof(SystemController).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
         ?? "0.0.0";
 
     [HttpGet("status")]
-    public object Status() => new
+    public object Status()
     {
-        appName = "Issuarr",
-        instanceName = config.InstanceName,
-        version = Version,
-        startTime = Program.StartTime,
-        appData = folders.AppDataFolder,
-        databaseType = "sqLite",
-        urlBase = config.UrlBase,
-        authentication = config.AuthenticationMethod.ToString().ToLowerInvariant(),
-        runtimeVersion = Environment.Version.ToString(),
-        osName = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
-        isDocker = System.IO.File.Exists("/.dockerenv"),
-        isDemo = Program.IsDemo,
-        environment = env.EnvironmentName,
-    };
+        var dbSize = System.IO.File.Exists(folders.DatabaseFile) ? new FileInfo(folders.DatabaseFile).Length : 0L;
+        var memoryMb = Math.Round(Process.GetCurrentProcess().WorkingSet64 / (1024.0 * 1024.0), 1);
+        return new
+        {
+            appName = "Issuarr",
+            instanceName = config.InstanceName,
+            version = Version,
+            startTime = Program.StartTime,
+            uptimeSeconds = (long)Math.Max(0, (DateTime.UtcNow - Program.StartTime).TotalSeconds),
+            memoryMb,
+            databaseSizeBytes = dbSize,
+            appData = folders.AppDataFolder,
+            databaseType = "sqLite",
+            urlBase = config.UrlBase,
+            authentication = config.AuthenticationMethod.ToString().ToLowerInvariant(),
+            runtimeVersion = Environment.Version.ToString(),
+            osName = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+            isDocker = System.IO.File.Exists("/.dockerenv"),
+            isDemo = Program.IsDemo,
+            environment = env.EnvironmentName,
+        };
+    }
+
+    [HttpGet("logs")]
+    public List<LogEntry> Logs([FromQuery] string? level = null, [FromQuery] string? search = null, [FromQuery] int limit = 200) =>
+        logs.Recent(level, search, limit);
+
+    [HttpDelete("logs")]
+    public IActionResult ClearLogs()
+    {
+        logs.Clear();
+        return Ok();
+    }
+
+    [HttpGet("backup")]
+    public IActionResult Backup()
+    {
+        var archive = backups.CreateBackup();
+        return File(archive.Data, "application/zip", archive.FileName);
+    }
 }
 
 [ApiController]

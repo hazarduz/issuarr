@@ -1,12 +1,24 @@
-import { useEffect, useState } from 'react';
-import { api, isConnected, reloadTitles, type Command } from './api';
+import { useEffect, useSyncExternalStore } from 'react';
+import { api, isConnected, reloadTitles, serverInfo, type Command } from './api';
 
 /**
- * Tiny change-notification hub: anything that changes the library calls
- * notifyLibrary(), and components using useLibraryVersion() re-render.
+ * External store using React 19's useSyncExternalStore for tear-free updates
+ * whenever the in-memory library changes.
  */
 const listeners = new Set<() => void>();
 let version = 0;
+let inflightRefresh: Promise<void> | null = null;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return version;
+}
 
 export function notifyLibrary() {
   version++;
@@ -14,21 +26,30 @@ export function notifyLibrary() {
 }
 
 export function useLibraryVersion() {
-  const [, setV] = useState(version);
-  useEffect(() => {
-    const l = () => setV(version);
-    listeners.add(l);
-    return () => {
-      listeners.delete(l);
-    };
-  }, []);
-  return version;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+/** Deduplicated library reload so concurrent command completions coalesce into one fetch. */
 export async function refreshLibrary() {
   if (!isConnected()) return;
-  await reloadTitles();
-  notifyLibrary();
+  if (!inflightRefresh) {
+    inflightRefresh = reloadTitles()
+      .then(() => {
+        notifyLibrary();
+      })
+      .finally(() => {
+        inflightRefresh = null;
+      });
+  }
+  return inflightRefresh;
+}
+
+/** Keeps the browser tab title synchronized with the active page and instance name. */
+export function useDocumentTitle(page?: string) {
+  useEffect(() => {
+    const app = serverInfo()?.instanceName || 'Issuarr';
+    document.title = page ? `${page} · ${app}` : app;
+  }, [page]);
 }
 
 /**

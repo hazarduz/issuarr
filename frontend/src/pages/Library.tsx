@@ -1,4 +1,4 @@
-import { ArrowDownUp, Filter, LayoutGrid, List, Plus, RefreshCw, Rows3, Search as SearchIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Filter, LayoutGrid, List, Plus, RefreshCw, Rows3, Search as SearchIcon, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Cover } from '../components/Cover';
@@ -7,7 +7,7 @@ import { Grow, Sep, Tool, Toolbar } from '../components/Toolbar';
 import { useToast } from '../components/Toast';
 import { api, isConnected, canManage } from '../data/api';
 import { kindLabel, kindPlural, parseDate, stats, titles, type Kind, type Title } from '../data/mock';
-import { notifyLibrary, runCommand, useLibraryVersion } from '../data/store';
+import { notifyLibrary, runCommand, useDocumentTitle, useLibraryVersion } from '../data/store';
 
 type View = 'posters' | 'overview' | 'table';
 type Sort = 'name' | 'missing' | 'next' | 'added';
@@ -35,11 +35,19 @@ const filters: { id: FilterId; label: string; test: (t: Title) => boolean }[] = 
   },
 ];
 
-function readView(): View {
+function readPref<T extends string>(key: string, fallback: T): T {
   try {
-    return (localStorage.getItem('issuarr-view') as View) || 'posters';
+    return (localStorage.getItem(key) as T) || fallback;
   } catch {
-    return 'posters';
+    return fallback;
+  }
+}
+
+function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -52,11 +60,13 @@ function fmtDate(d?: string) {
 }
 
 export default function Library() {
-  useLibraryVersion();
-  const [view, setViewState] = useState<View>(readView);
-  const [filter, setFilter] = useState<FilterId>('all');
+  useDocumentTitle('Library');
+  const libVersion = useLibraryVersion();
+  const [view, setViewState] = useState<View>(() => readPref<View>('issuarr-view', 'posters'));
+  const [filter, setFilterState] = useState<FilterId>(() => readPref<FilterId>('issuarr-lib-filter', 'all'));
   const [filterOpen, setFilterOpen] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
   const filterRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,34 +74,70 @@ export default function Library() {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
-  const [params] = useSearchParams();
-  const [kind, setKind] = useState<'all' | Kind>(() => (['comic', 'magazine', 'book'].includes(params.get('kind') ?? '') ? (params.get('kind') as Kind) : 'all'));
-  const [sort, setSort] = useState<Sort>('name');
+
+  const [params, setParams] = useSearchParams();
+  const kindParam = params.get('kind');
+  const kind: 'all' | Kind = kindParam === 'comic' || kindParam === 'magazine' || kindParam === 'book' ? kindParam : 'all';
+  const setKind = (next: 'all' | Kind) => {
+    const p = new URLSearchParams(params);
+    if (next === 'all') p.delete('kind');
+    else p.set('kind', next);
+    setParams(p, { replace: true });
+  };
+
+  const [sort, setSortState] = useState<Sort>(() => readPref<Sort>('issuarr-lib-sort', 'name'));
+  const [sortDir, setSortDirState] = useState<'asc' | 'desc'>(() => readPref<'asc' | 'desc'>('issuarr-lib-dir', 'asc'));
   const [refreshing, setRefreshing] = useState(false);
-  const [posterSize, setPosterSize] = useState(168);
+  const [posterSize, setPosterSizeState] = useState(() => {
+    const saved = Number(readPref('issuarr-poster-size', '168'));
+    return Number.isFinite(saved) && saved >= 130 && saved <= 240 ? saved : 168;
+  });
   const toast = useToast();
   const navigate = useNavigate();
 
   const setView = (v: View) => {
     setViewState(v);
-    try {
-      localStorage.setItem('issuarr-view', v);
-    } catch {
-      /* ignore */
-    }
+    writePref('issuarr-view', v);
+  };
+
+  const setFilter = (f: FilterId) => {
+    setFilterState(f);
+    writePref('issuarr-lib-filter', f);
+  };
+
+  const setSort = (s: Sort) => {
+    setSortState(s);
+    writePref('issuarr-lib-sort', s);
+  };
+
+  const toggleSortDir = () => {
+    const next = sortDir === 'asc' ? 'desc' : 'asc';
+    setSortDirState(next);
+    writePref('issuarr-lib-dir', next);
+  };
+
+  const setPosterSize = (n: number) => {
+    setPosterSizeState(n);
+    writePref('issuarr-poster-size', String(n));
   };
 
   const list = useMemo(() => {
-    const test = filters.find((f) => f.id === filter)!.test;
-    const l = titles.filter((t) => (kind === 'all' || t.kind === kind) && test(t));
+    const test = (filters.find((f) => f.id === filter) ?? filters[0]).test;
+    const q = query.trim().toLowerCase();
+    const l = titles.filter(
+      (t) =>
+        (kind === 'all' || t.kind === kind) &&
+        test(t) &&
+        (!q || t.name.toLowerCase().includes(q) || t.publisher.toLowerCase().includes(q) || t.tags.some((tag) => tag.toLowerCase().includes(q))),
+    );
     const s = [...l];
-    if (sort === 'name') s.sort((a, b) => a.name.localeCompare(b.name));
-    if (sort === 'missing') s.sort((a, b) => stats(b).missing - stats(a).missing);
-    if (sort === 'next') s.sort((a, b) => (stats(a).next?.releaseDate ?? '9999').localeCompare(stats(b).next?.releaseDate ?? '9999'));
-    if (sort === 'added') s.sort((a, b) => b.year - a.year);
+    const dir = sortDir === 'asc' ? 1 : -1;
+    if (sort === 'name') s.sort((a, b) => a.name.localeCompare(b.name) * dir);
+    if (sort === 'missing') s.sort((a, b) => (stats(b).missing - stats(a).missing) * dir);
+    if (sort === 'next') s.sort((a, b) => (stats(a).next?.releaseDate ?? '9999').localeCompare(stats(b).next?.releaseDate ?? '9999') * dir);
+    if (sort === 'added') s.sort((a, b) => (b.year - a.year) * dir);
     return s;
-    // eslint-disable-next-line
-  }, [kind, sort, filter, titles.length, titles.map((t) => `${t.monitored}${t.issues.length}`).join()]);
+  }, [kind, sort, sortDir, filter, query, libVersion]);
 
   const sorts: Sort[] = ['name', 'missing', 'next', 'added'];
   const sortLabel: Record<Sort, string> = {
@@ -104,7 +150,7 @@ export default function Library() {
   const refresh = async () => {
     if (!isConnected()) return toast('Not available with sample data. Run the Issuarr backend to use this.', 'error');
     setRefreshing(true);
-    toast('Refreshing every title…');
+    toast('Refreshing every title…', 'info');
     try {
       const cmd = await runCommand('RefreshAll');
       toast(cmd.message ?? 'Library refreshed');
@@ -118,7 +164,7 @@ export default function Library() {
   const searchMissing = async () => {
     if (!isConnected()) return toast('Not available with sample data. Run the Issuarr backend to use this.', 'error');
     setSearching(true);
-    toast(`Searching for ${totals.missing} missing issues…`);
+    toast(`Searching for ${totals.missing} missing issues…`, 'info');
     try {
       const cmd = await runCommand('MissingSearch');
       toast(cmd.message ?? 'Search finished');
@@ -178,9 +224,16 @@ export default function Library() {
         <Tool icon={Rows3} label="Overview" on={view === 'overview'} onClick={() => setView('overview')} />
         <Tool icon={List} label="Table" on={view === 'table'} onClick={() => setView('table')} />
         <Sep />
-        <Tool icon={ArrowDownUp} label={`Sort: ${sortLabel[sort]}`} onClick={() => setSort(sorts[(sorts.indexOf(sort) + 1) % sorts.length])} />
+        <Tool
+          icon={sortDir === 'asc' ? ArrowUp : ArrowDown}
+          label={`Sort: ${sortLabel[sort]}`}
+          onClick={() => setSort(sorts[(sorts.indexOf(sort) + 1) % sorts.length])}
+        />
+        <button className="icon-btn" style={{ width: 30, height: 30 }} title={`Direction: ${sortDir === 'asc' ? 'Ascending' : 'Descending'}`} aria-label="Toggle sort direction" onClick={toggleSortDir}>
+          {sortDir === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+        </button>
         <div className="rel-wrap" ref={filterRef}>
-          <Tool icon={Filter} label={filter === 'all' ? 'Filter' : filters.find((f) => f.id === filter)!.label} on={filter !== 'all'} onClick={() => setFilterOpen((o) => !o)} />
+          <Tool icon={Filter} label={filter === 'all' ? 'Filter' : (filters.find((f) => f.id === filter)?.label ?? 'Filter')} on={filter !== 'all'} onClick={() => setFilterOpen((o) => !o)} />
           {filterOpen && (
             <div className="menu">
               {filters.map((f) => (
@@ -206,23 +259,52 @@ export default function Library() {
           <small>
             {list.length} titles · {totals.have} issues on disk · {totals.missing} missing
           </small>
-          {view === 'posters' && (
-            <input
-              type="range"
-              min={130}
-              max={240}
-              value={posterSize}
-              onChange={(e) => setPosterSize(+e.target.value)}
-              style={{ marginLeft: 'auto', accentColor: 'var(--accent)' }}
-              aria-label="Poster size"
-            />
-          )}
+          <div className="lib-controls">
+            <div className="lib-filter-wrap">
+              <input
+                className="input lib-filter-input"
+                placeholder="Filter titles…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Filter library titles"
+              />
+              {query && (
+                <button className="lib-filter-clear" onClick={() => setQuery('')} aria-label="Clear filter">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            {view === 'posters' && (
+              <input
+                type="range"
+                min={130}
+                max={240}
+                value={posterSize}
+                onChange={(e) => setPosterSize(+e.target.value)}
+                style={{ accentColor: 'var(--accent)' }}
+                aria-label="Poster size"
+              />
+            )}
+          </div>
         </h1>
 
         {list.length === 0 && (
           <div className="card empty">
             <div>
               <div style={{ fontWeight: 600, color: 'var(--text)', fontSize: 16 }}>{titles.length === 0 ? 'Your library is empty' : 'Nothing matches this filter'}</div>
+              {titles.length > 0 && (filter !== 'all' || query || kind !== 'all') && (
+                <button
+                  className="btn sm"
+                  style={{ marginTop: 12 }}
+                  onClick={() => {
+                    setFilter('all');
+                    setQuery('');
+                    setKind('all');
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
               {titles.length === 0 && (
                 <>
                   <p>Add a comic series or magazine to start tracking issues, or import a collection you already have.</p>

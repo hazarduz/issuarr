@@ -88,12 +88,23 @@ public class QueueController(ITrackedDownloadService tracked, ICompletedDownload
     public object Get()
     {
         var titleMap = titles.All().ToDictionary(t => t.Id);
-        var records = tracked.All()
+        var active = tracked.All()
             .Where(t => t.State != TrackedState.Imported)
             .OrderBy(t => t.Item.Status == DownloadItemStatus.Completed)
+            .ToList();
+        var allIssueIds = active.SelectMany(t => t.IssueIds).Distinct().ToList();
+        var issueMap = allIssueIds.Count > 0 ? issues.Get(allIssueIds).ToDictionary(i => i.Id) : new Dictionary<int, Issue>();
+        var records = active
             .Select(t =>
             {
-                var issueNumbers = t.IssueIds.Count > 0 ? string.Join(", ", issues.Get(t.IssueIds).Select(i => i.Number)) : null;
+                var issueNumbers = t.IssueIds.Count > 0
+                    ? string.Join(", ", t.IssueIds.Select(id => issueMap.GetValueOrDefault(id)?.Number).OfType<string>())
+                    : null;
+                if (string.IsNullOrEmpty(issueNumbers))
+                {
+                    issueNumbers = null;
+                }
+
                 var title = t.TitleId is { } id ? titleMap.GetValueOrDefault(id) : null;
                 return new
                 {

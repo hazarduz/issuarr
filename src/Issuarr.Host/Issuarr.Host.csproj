@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Issuarr</AssemblyName>
     <RootNamespace>Issuarr.Host</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
 
   <!-- The built frontend (frontend/dist) is copied to UI/ next to the binary. -->

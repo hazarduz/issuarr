@@ -9,10 +9,14 @@ public interface IDatabase
 {
     IDbConnection Open();
     string ConnectionString { get; }
+    void Initialize();
 }
 
 public class Database : IDatabase
 {
+    private volatile bool _initialized;
+    private readonly object _initLock = new();
+
     static Database()
     {
         DefaultTypeMap.MatchNamesWithUnderscores = false;
@@ -26,8 +30,9 @@ public class Database : IDatabase
         : this(new SqliteConnectionStringBuilder
         {
             DataSource = folders.DatabaseFile,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Default,
             ForeignKeys = true,
+            DefaultTimeout = 30,
         }.ToString())
     {
     }
@@ -39,10 +44,40 @@ public class Database : IDatabase
 
     public string ConnectionString { get; }
 
+    public void Initialize()
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        lock (_initLock)
+        {
+            if (_initialized)
+            {
+                return;
+            }
+
+            using var conn = new SqliteConnection(ConnectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            var isMemory = ConnectionString.Contains(":memory:", StringComparison.OrdinalIgnoreCase)
+                           || ConnectionString.Contains("Mode=Memory", StringComparison.OrdinalIgnoreCase);
+            cmd.CommandText = isMemory
+                ? "PRAGMA busy_timeout=10000; PRAGMA temp_store=MEMORY;"
+                : "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=10000; PRAGMA temp_store=MEMORY;";
+            cmd.ExecuteNonQuery();
+            _initialized = true;
+        }
+    }
+
     public IDbConnection Open()
     {
         var conn = new SqliteConnection(ConnectionString);
         conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA busy_timeout=10000;";
+        cmd.ExecuteNonQuery();
         return conn;
     }
 

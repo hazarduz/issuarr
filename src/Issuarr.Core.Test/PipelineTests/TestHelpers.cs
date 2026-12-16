@@ -31,6 +31,7 @@ public sealed class TempDb : IDisposable
     {
         Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"issuarr-test-{Guid.NewGuid():N}.db");
         Db = new Database($"Data Source={Path};Foreign Keys=True");
+        Db.Initialize();
         DatabaseMigrator.Migrate(Db.ConnectionString);
     }
 
@@ -40,6 +41,8 @@ public sealed class TempDb : IDisposable
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        File.Delete(Path);
+        if (File.Exists(Path)) File.Delete(Path);
+        if (File.Exists(Path + "-wal")) File.Delete(Path + "-wal");
+        if (File.Exists(Path + "-shm")) File.Delete(Path + "-shm");
     }
 }

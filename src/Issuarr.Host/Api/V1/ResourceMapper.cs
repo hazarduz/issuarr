@@ -11,16 +11,51 @@ public class ResourceMapper(IIssueRepository issues, IIssueFileRepository files,
     {
         var allIssues = issues.All().ToLookup(i => i.TitleId);
         var allFiles = files.All().ToDictionary(f => f.Id);
-        return titles.Select(t => Title(t, allIssues[t.Id].OrderByDescending(i => i.SortKey).ToList(), allFiles, includeIssues)).ToList();
+        var ignoredCounts = issues.CountIgnoredByTitle();
+        var pendingIds = pending.PendingIssueIds();
+        Dictionary<int, double>? readPercent = null;
+        if (includeIssues && http.HttpContext is { } ctx)
+        {
+            readPercent = progress.All(Issuarr.Host.Authentication.CurrentUser.UserId(ctx))
+                .ToDictionary(p => p.IssueId, p => p.Percent);
+        }
+
+        return titles.Select(t => Title(
+            t,
+            allIssues[t.Id].OrderByDescending(i => i.SortKey).ToList(),
+            allFiles,
+            includeIssues,
+            pendingIds,
+            readPercent,
+            ignoredCounts.GetValueOrDefault(t.Id))).ToList();
     }
 
     public TitleResource Title(Title title, bool includeIssues)
     {
         var fileMap = files.GetByTitle(title.Id).ToDictionary(f => f.Id);
-        return Title(title, issues.GetByTitle(title.Id), fileMap, includeIssues);
+        var titleIssues = issues.GetByTitle(title.Id);
+        var pendingIds = pending.PendingIssueIds();
+        IReadOnlyDictionary<int, double>? readPercent = null;
+        if (includeIssues && http.HttpContext is { } ctx)
+        {
+            var idsWithFiles = titleIssues.Where(i => i.IssueFileId != null).Select(i => i.Id).ToList();
+            if (idsWithFiles.Count > 0)
+            {
+                readPercent = progress.PercentByIssue(Issuarr.Host.Authentication.CurrentUser.UserId(ctx), idsWithFiles);
+            }
+        }
+
+        return Title(title, titleIssues, fileMap, includeIssues, pendingIds, readPercent, issues.CountIgnored(title.Id));
     }
 
-    public IssueResource Issue(Issue issue, Title title, IReadOnlyDictionary<int, IssueFile> fileMap, IReadOnlyDictionary<int, double>? readPercent = null)
+    public HashSet<int> PendingIssueIds() => pending.PendingIssueIds();
+
+    public IssueResource Issue(
+        Issue issue,
+        Title title,
+        IReadOnlyDictionary<int, IssueFile> fileMap,
+        IReadOnlyDictionary<int, double>? readPercent = null,
+        IReadOnlySet<int>? pendingIds = null)
     {
         IssueFileResource? file = null;
         if (issue.IssueFileId is { } fid && fileMap.TryGetValue(fid, out var f))
@@ -28,6 +63,7 @@ public class ResourceMapper(IIssueRepository issues, IIssueFileRepository files,
             file = new IssueFileResource(f.Id, Path.GetFileName(f.RelativePath), f.Size, f.Format);
         }
 
+        var isPending = pendingIds != null ? pendingIds.Contains(issue.Id) : pending.PendingIssueIds().Contains(issue.Id);
         return new IssueResource(
             issue.Id,
             issue.TitleId,
@@ -35,17 +71,23 @@ public class ResourceMapper(IIssueRepository issues, IIssueFileRepository files,
             issue.IssueTitle,
             issue.ReleaseDate,
             issue.Monitored,
-            IssueStatusCalculator.Calculate(issue, title.Monitored, clock.Today, pending.PendingIssueIds().Contains(issue.Id)),
+            IssueStatusCalculator.Calculate(issue, title.Monitored, clock.Today, isPending),
             file,
             issue.CoverUrl,
             readPercent?.GetValueOrDefault(issue.Id) is var p and > 0 ? p : null,
             issue.ReleaseDateLocked);
     }
 
-    private TitleResource Title(Title title, List<Issue> titleIssues, IReadOnlyDictionary<int, IssueFile> fileMap, bool includeIssues)
+    private TitleResource Title(
+        Title title,
+        List<Issue> titleIssues,
+        IReadOnlyDictionary<int, IssueFile> fileMap,
+        bool includeIssues,
+        IReadOnlySet<int> pendingIds,
+        IReadOnlyDictionary<int, double>? readPercent,
+        int hiddenCount)
     {
-        var read = includeIssues ? progress.PercentByIssue(Issuarr.Host.Authentication.CurrentUser.UserId(http.HttpContext!), titleIssues.Where(i => i.IssueFileId != null).Select(i => i.Id)) : null;
-        var mapped = titleIssues.Select(i => Issue(i, title, fileMap, read)).ToList();
+        var mapped = titleIssues.Select(i => Issue(i, title, fileMap, readPercent, pendingIds)).ToList();
         var aired = mapped.Where(i => i.Status != IssueStatus.Unaired).ToList();
         // Like Sonarr: the total is aired issues you want (monitored) plus any you already have.
         var wanted = aired.Count(i => i.Monitored || i.File != null);
@@ -80,7 +122,7 @@ public class ResourceMapper(IIssueRepository issues, IIssueFileRepository files,
                 MissingCount: aired.Count(i => i.Status == IssueStatus.Missing),
                 SizeOnDisk: mapped.Sum(i => i.File?.Size ?? 0),
                 NextIssue: next?.ReleaseDate,
-                HiddenCount: issues.CountIgnored(title.Id)),
+                HiddenCount: hiddenCount),
             Issues = includeIssues ? mapped : null,
         };
     }

@@ -62,7 +62,9 @@ public class CommandService(IServiceProvider services, ILogger<CommandService> l
 {
     private readonly Channel<Command> _channel = Channel.CreateUnbounded<Command>();
     private readonly ConcurrentDictionary<int, Command> _commands = new();
+    private readonly ConcurrentDictionary<int, Task> _running = new();
     private readonly SemaphoreSlim _slots = new(3);
+    private readonly object _enqueueLock = new();
     private int _nextId;
 
     public Command Enqueue(string name, int? titleId = null, List<int>? issueIds = null, bool manual = true)
@@ -73,15 +75,18 @@ public class CommandService(IServiceProvider services, ILogger<CommandService> l
         }
 
         var cmd = new Command { Name = name, TitleId = titleId, IssueIds = issueIds, Queued = DateTime.UtcNow, Manual = manual };
-        var duplicate = _commands.Values.FirstOrDefault(c => c.Key == cmd.Key && c.Status is CommandStatus.Queued or CommandStatus.Started);
-        if (duplicate != null)
+        lock (_enqueueLock)
         {
-            return duplicate;
-        }
+            var duplicate = _commands.Values.FirstOrDefault(c => c.Key == cmd.Key && c.Status is CommandStatus.Queued or CommandStatus.Started);
+            if (duplicate != null)
+            {
+                return duplicate;
+            }
 
-        cmd.Id = Interlocked.Increment(ref _nextId);
-        _commands[cmd.Id] = cmd;
-        _channel.Writer.TryWrite(cmd);
+            cmd.Id = Interlocked.Increment(ref _nextId);
+            _commands[cmd.Id] = cmd;
+            _channel.Writer.TryWrite(cmd);
+        }
 
         // Keep the last 200 commands.
         foreach (var old in _commands.Values.Where(c => c.Status is CommandStatus.Completed or CommandStatus.Failed).OrderByDescending(c => c.Id).Skip(200))
@@ -98,20 +103,37 @@ public class CommandService(IServiceProvider services, ILogger<CommandService> l
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var cmd in _channel.Reader.ReadAllAsync(stoppingToken))
+        try
         {
-            await _slots.WaitAsync(stoppingToken);
-            _ = Task.Run(async () =>
+            await foreach (var cmd in _channel.Reader.ReadAllAsync(stoppingToken))
             {
-                try
+                await _slots.WaitAsync(stoppingToken);
+                var task = Task.Run(async () =>
                 {
-                    await Run(cmd, stoppingToken);
-                }
-                finally
-                {
-                    _slots.Release();
-                }
-            }, stoppingToken);
+                    try
+                    {
+                        await Run(cmd, stoppingToken);
+                    }
+                    finally
+                    {
+                        _running.TryRemove(cmd.Id, out _);
+                        _slots.Release();
+                    }
+                }, CancellationToken.None);
+                _running[cmd.Id] = task;
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Normal shutdown; wait briefly for in-flight jobs to wind down.
+        }
+        finally
+        {
+            var active = _running.Values.ToArray();
+            if (active.Length > 0)
+            {
+                await Task.WhenAny(Task.WhenAll(active), Task.Delay(TimeSpan.FromSeconds(5)));
+            }
         }
     }
 

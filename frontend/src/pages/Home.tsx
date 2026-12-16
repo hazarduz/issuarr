@@ -5,7 +5,7 @@ import { Cover } from '../components/Cover';
 import { useToast } from '../components/Toast';
 import { covers, isConnected, reading, type ShelfItem } from '../data/api';
 import { itemWord, titles } from '../data/mock';
-import { refreshLibrary, useLibraryVersion } from '../data/store';
+import { refreshLibrary, useDocumentTitle, useLibraryVersion } from '../data/store';
 
 /** Issue/book cover: from the file itself, falling back to the title's cover. */
 function ItemCover({ item }: { item: ShelfItem }) {
@@ -186,6 +186,7 @@ function Shelf({
 }
 
 export default function Home() {
+  useDocumentTitle('Home');
   useLibraryVersion();
   const [data, setData] = useState<Awaited<ReturnType<typeof reading.home>> | null>(null);
   const load = useCallback(() => {

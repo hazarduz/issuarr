@@ -1,0 +1,80 @@
+name: Release
+
+# Automatically validates and publishes a GitHub Release whenever a version tag
+# (vX.Y.Z) is pushed to the repository. Works alongside docker.yml, which builds
+# and pushes ghcr.io/<owner>/issuarr:<version> and :<major>.<minor>.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git tag to publish (e.g. v0.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build UI
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Test backend
+        run: dotnet test src/Issuarr.slnx -c Release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          VERSION="${TAG#v}"
+          IMAGE="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          NOTES_FILE="$(mktemp)"
+
+          # Extract the matching section from CHANGELOG.md when available.
+          if [ -f CHANGELOG.md ] && grep -q "^## \[${VERSION}\]" CHANGELOG.md; then
+            awk "/^## \[${VERSION}\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md > "$NOTES_FILE"
+          fi
+
+          {
+            if [ -s "$NOTES_FILE" ]; then
+              cat "$NOTES_FILE"
+              echo ""
+            fi
+            echo "### Docker Image"
+            echo ""
+            echo "\`\`\`bash"
+            echo "docker pull ${IMAGE}:${VERSION}"
+            echo "docker pull ${IMAGE}:latest"
+            echo "\`\`\`"
+          } > release-notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Issuarr ${TAG}" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --title "Issuarr ${TAG}" --notes-file release-notes.md --generate-notes
+          fi

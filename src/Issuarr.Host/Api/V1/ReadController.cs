@@ -140,7 +140,7 @@ public class ReadController(IIssueRepository issues, IIssueFileRepository files,
             return null;
         }
 
-        var path = System.IO.Path.Combine(title.Path, file.RelativePath);
-        return System.IO.File.Exists(path) ? (issue, title, file, path) : null;
+        var path = Issuarr.Core.MediaFiles.PathSafety.ResolveUnder(title.Path, file.RelativePath);
+        return path != null && System.IO.File.Exists(path) ? (issue, title, file, path) : null;
     }
 }

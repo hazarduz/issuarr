@@ -3,7 +3,7 @@ import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Lis
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatBytes, reader, type ReadInfo } from '../data/api';
-import { refreshLibrary } from '../data/store';
+import { refreshLibrary, useDocumentTitle } from '../data/store';
 
 type Fit = 'width' | 'height' | 'original';
 
@@ -26,22 +26,26 @@ function usePref<T extends string>(key: string, initial: T): [T, (v: T) => void]
   return [v, set];
 }
 
-/** Saves progress at most once a second, and on leaving the page. */
+/** Saves progress at most once a second, and reliably on tab close via keepalive. */
 function useProgressSaver(issueId: string) {
   const pending = useRef<{ position: string; percent: number } | null>(null);
-  const flush = useCallback(() => {
-    const p = pending.current;
-    if (!p) return;
-    pending.current = null;
-    reader.saveProgress(issueId, p.position, p.percent).catch(() => {});
-  }, [issueId]);
+  const flush = useCallback(
+    (keepalive = false) => {
+      const p = pending.current;
+      if (!p) return;
+      pending.current = null;
+      reader.saveProgress(issueId, p.position, p.percent, keepalive).catch(() => {});
+    },
+    [issueId],
+  );
   useEffect(() => {
-    const t = setInterval(flush, 1000);
-    window.addEventListener('pagehide', flush);
+    const t = setInterval(() => flush(false), 1000);
+    const onHide = () => flush(true);
+    window.addEventListener('pagehide', onHide);
     return () => {
       clearInterval(t);
-      window.removeEventListener('pagehide', flush);
-      flush();
+      window.removeEventListener('pagehide', onHide);
+      flush(true);
       refreshLibrary().catch(() => {});
     };
   }, [flush]);
@@ -52,6 +56,7 @@ export default function Reader() {
   const { issueId = '' } = useParams();
   const [info, setInfo] = useState<ReadInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useDocumentTitle(info ? `${info.titleName} ${info.number}` : 'Reader');
 
   useEffect(() => {
     setInfo(null);
@@ -232,12 +237,17 @@ function PagedReader({ info }: { info: ReadInfo }) {
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') (e.key === 'ArrowLeft' ? backward : prev)();
       else if (e.key === 'Home') go(0);
       else if (e.key === 'End') go(last);
-      else return;
+      else if (e.key.toLowerCase() === 'f') {
+        (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+      } else if (e.key === 'Escape') {
+        if (settingsOpen) setSettingsOpen(false);
+        else if (!document.fullscreenElement) navigate(`/title/${info.titleSlug}`);
+      } else return;
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [forward, backward, next, prev, go, last]);
+  }, [forward, backward, next, prev, go, last, settingsOpen, navigate, info.titleSlug]);
 
   useEffect(() => {
     if (pageCount > 0) save(String(page), ((page + 1) / pageCount) * 100);
@@ -360,6 +370,21 @@ function PagedReader({ info }: { info: ReadInfo }) {
 /** Renders one PDF page to a canvas sized for the screen (sharp on high-DPI displays). */
 function PdfCanvas({ pdf, page, fit, double }: { pdf: PdfDoc; page: number; fit: Fit; double: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [viewportTick, setViewportTick] = useState(0);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const onResize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setViewportTick((n) => n + 1), 150);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
   useEffect(() => {
     let task: { promise: Promise<void>; cancel: () => void } | null = null;
     let cancelled = false;
@@ -383,7 +408,7 @@ function PdfCanvas({ pdf, page, fit, double }: { pdf: PdfDoc; page: number; fit:
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, page, fit, double]);
+  }, [pdf, page, fit, double, viewportTick]);
   return <canvas ref={ref} className="reader-page" />;
 }
 

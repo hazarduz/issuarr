@@ -339,6 +339,18 @@ export function timeAgo(iso?: string) {
   return future ? `in ${v}` : `${v} ago`;
 }
 
+export function formatUptime(seconds?: number) {
+  if (seconds == null || !Number.isFinite(seconds)) return '—';
+  const s = Math.max(0, Math.floor(seconds));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s % 60}s`;
+  return `${s}s`;
+}
+
 export class DemoModeError extends Error {
   constructor() {
     super('Not available with sample data. Run the Issuarr backend to use this.');
@@ -556,9 +568,26 @@ export const api = {
 
   // System
   health: () => request<HealthItem[]>('/health'),
-  status: () => request<Record<string, string | boolean>>('/system/status'),
+  status: () => request<Record<string, string | number | boolean>>('/system/status'),
   tasks: () => request<ScheduledTask[]>('/system/task'),
+  logs: (level?: string, search?: string, limit = 200) => {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (level && level !== 'all') q.set('level', level);
+    if (search?.trim()) q.set('search', search.trim());
+    return request<LogEntry[]>(`/system/logs?${q.toString()}`);
+  },
+  clearLogs: () => request('/system/logs', { method: 'DELETE' }),
+  backupUrl: () => (init ? withKey(`${init.apiRoot}/system/backup`) : ''),
 };
+
+export interface LogEntry {
+  id: number;
+  timestamp: string;
+  level: 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'critical';
+  category: string;
+  message: string;
+  exception?: string;
+}
 
 export interface ReadInfo {
   issueId: number;
@@ -583,8 +612,8 @@ export const reader = {
   info: (issueId: number | string) => request<ReadInfo>(`/read/${issueId}`),
   pageUrl: (issueId: number | string, page: number) => (init ? withKey(`${init.apiRoot}/read/${issueId}/page/${page}`) : ''),
   fileUrl: (issueId: number | string, download = false) => (init ? withKey(`${init.apiRoot}/read/${issueId}/file${download ? '?download=true' : ''}`) : ''),
-  saveProgress: (issueId: number | string, position: string, percent: number) =>
-    request(`/read/${issueId}/progress`, json('PUT', { position, percent })),
+  saveProgress: (issueId: number | string, position: string, percent: number, keepalive = false) =>
+    request(`/read/${issueId}/progress`, { ...json('PUT', { position, percent }), keepalive }),
   clearProgress: (issueId: number | string) => request(`/read/${issueId}/progress`, { method: 'DELETE' }),
 };
 

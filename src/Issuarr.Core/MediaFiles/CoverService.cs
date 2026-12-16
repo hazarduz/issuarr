@@ -132,7 +132,21 @@ public class CoverService(AppFolders folders, ITitleRepository titles, IIssueRep
             throw new ArgumentException("Images must be under 15 MB");
         }
 
-        await SetFromBytes(titleId, await res.Content.ReadAsByteArrayAsync(ct), ct);
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            if (ms.Length + read > MaxBytes)
+            {
+                throw new ArgumentException("Images must be under 15 MB");
+            }
+
+            ms.Write(buffer, 0, read);
+        }
+
+        await SetFromBytes(titleId, ms.ToArray(), ct);
     }
 
     public void Reset(int titleId)
@@ -158,8 +172,8 @@ public class CoverService(AppFolders folders, ITitleRepository titles, IIssueRep
             return null;
         }
 
-        var path = Path.Combine(title.Path, file.RelativePath);
-        if (!File.Exists(path))
+        var path = PathSafety.ResolveUnder(title.Path, file.RelativePath);
+        if (path == null || !File.Exists(path))
         {
             return null;
         }

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json.Serialization;
 using Issuarr.Core;
 using Issuarr.Core.Blocklisting;
@@ -5,6 +6,7 @@ using Issuarr.Core.Configuration;
 using Issuarr.Core.Datastore;
 using Issuarr.Core.Decisions;
 using Issuarr.Core.Demo;
+using Issuarr.Core.Diagnostics;
 using Issuarr.Core.Download;
 using Issuarr.Core.DownloadClients;
 using Issuarr.Core.HealthCheck;
@@ -24,6 +26,8 @@ using Issuarr.Host.Api.V1;
 using Issuarr.Host.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
 
 namespace Issuarr.Host;
 
@@ -36,6 +40,7 @@ public class Program
     {
         var folders = AppFolders.Resolve(args);
         var config = new ConfigFile(folders);
+        var logBuffer = new LogBuffer(500);
         IsDemo = string.Equals(Environment.GetEnvironmentVariable("ISSUARR_DEMO"), "true", StringComparison.OrdinalIgnoreCase);
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -44,14 +49,18 @@ public class Program
             WebRootPath = Path.Combine(AppContext.BaseDirectory, "UI"),
         });
 
+        builder.Logging.AddProvider(logBuffer);
+
         var bind = config.BindAddress == "*" ? "0.0.0.0" : config.BindAddress;
         builder.WebHost.UseUrls($"http://{bind}:{config.Port}");
 
         var services = builder.Services;
         services.AddSingleton(folders);
         services.AddSingleton(config);
+        services.AddSingleton(logBuffer);
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IDatabase>(new Database(folders));
+        services.AddSingleton<IBackupService, BackupService>();
 
         // Library
         services.AddSingleton<ITitleRepository, TitleRepository>();
@@ -147,6 +156,26 @@ public class Program
             o.LoginPath = "/login";
         });
 
+        services.AddProblemDetails();
+        services.AddResponseCompression(o =>
+        {
+            o.EnableForHttps = true;
+            o.Providers.Add<BrotliCompressionProvider>();
+            o.Providers.Add<GzipCompressionProvider>();
+            o.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat([
+                "application/atom+xml",
+                "text/calendar",
+                "image/svg+xml",
+            ]);
+        });
+        services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+        services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+        services.Configure<ForwardedHeadersOptions>(o =>
+        {
+            // Keep default trusted loopback proxies so X-Forwarded-For cannot be spoofed by untrusted clients.
+            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+        });
+
         services.AddControllers().AddJsonOptions(o =>
         {
             o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
@@ -157,12 +186,26 @@ public class Program
         var log = app.Logger;
 
         log.LogInformation("Issuarr {Version} starting. AppData: {AppData}", SystemController.Version, folders.AppDataFolder);
-        DatabaseMigrator.Migrate(app.Services.GetRequiredService<IDatabase>().ConnectionString);
+        var db = app.Services.GetRequiredService<IDatabase>();
+        db.Initialize();
+        DatabaseMigrator.Migrate(db.ConnectionString);
 
         if (IsDemo && app.Services.GetRequiredService<DemoDataSeeder>().SeedIfEmpty())
         {
             log.LogInformation("Demo mode: seeded sample library");
         }
+
+        app.UseExceptionHandler();
+        app.UseForwardedHeaders();
+        app.UseResponseCompression();
+
+        app.Use(async (context, next) =>
+        {
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            context.Response.Headers["Referrer-Policy"] = "same-origin";
+            context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+            await next();
+        });
 
         if (config.UrlBase.Length > 0)
         {
@@ -188,11 +231,15 @@ public class Program
             authentication = config.AuthenticationMethod.ToString().ToLowerInvariant(),
         }));
 
-        app.MapGet("/ping", () => Results.Json(new { status = "OK" }));
+        app.MapGet("/ping", () => Results.Json(new { status = "OK", version = SystemController.Version }));
 
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.MapControllers();
+
+        DateTime cachedIndexMtime = DateTime.MinValue;
+        string? cachedIndexHtml = null;
+        var indexLock = new object();
 
         app.MapFallback(async context =>
         {
@@ -210,10 +257,27 @@ public class Program
                 return;
             }
 
-            // Make relative asset URLs work under a URL base and on deep links.
-            var html = await File.ReadAllTextAsync(index);
-            html = html.Replace("<head>", $"<head><base href=\"{config.UrlBase}/\">");
-            context.Response.ContentType = "text/html";
+            // Make relative asset URLs work under a URL base and on deep links (cached in memory per file timestamp).
+            var mtime = File.GetLastWriteTimeUtc(index);
+            string html;
+            if (cachedIndexHtml != null && cachedIndexMtime == mtime)
+            {
+                html = cachedIndexHtml;
+            }
+            else
+            {
+                var raw = await File.ReadAllTextAsync(index);
+                var processed = raw.Replace("<head>", $"<head><base href=\"{config.UrlBase}/\">");
+                lock (indexLock)
+                {
+                    cachedIndexHtml = processed;
+                    cachedIndexMtime = mtime;
+                }
+
+                html = processed;
+            }
+
+            context.Response.ContentType = "text/html; charset=utf-8";
             await context.Response.WriteAsync(html);
         });
 

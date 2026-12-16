@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast';
 import { Grow, Tool, Toolbar } from '../components/Toolbar';
 import { api, isConnected } from '../data/api';
 import { kindLabel, parseDate, titles, type Issue, type Title } from '../data/mock';
-import { runCommand, useLibraryVersion } from '../data/store';
+import { runCommand, useDocumentTitle, useLibraryVersion } from '../data/store';
 
 interface Row {
   t: Title;
@@ -14,9 +14,10 @@ interface Row {
 }
 
 export default function Wanted() {
-  useLibraryVersion();
+  const libVersion = useLibraryVersion();
   const { pathname } = useLocation();
   const cutoff = pathname.endsWith('cutoff');
+  useDocumentTitle(cutoff ? 'Cutoff Unmet' : 'Missing');
   const toast = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -33,8 +34,7 @@ export default function Wanted() {
       ? all.filter(({ i }) => i.serverId != null && cutoffIds?.has(i.serverId))
       : all.filter(({ t, i }) => t.monitored && i.status === 'missing');
     return list.sort((a, b) => b.i.releaseDate.localeCompare(a.i.releaseDate));
-    // eslint-disable-next-line
-  }, [cutoff, cutoffIds, titles.length, titles.map((t) => t.issues.length).join()]);
+  }, [cutoff, cutoffIds, libVersion]);
 
   const search = async (list: Row[], key: string) => {
     if (!isConnected()) return toast('Not available with sample data.', 'error');

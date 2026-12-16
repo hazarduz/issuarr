@@ -33,7 +33,7 @@ import { useToast } from '../components/Toast';
 import { Grow, Sep, Tool, Toolbar } from '../components/Toolbar';
 import { api, canManage, isConnected } from '../data/api';
 import { itemWord, kindLabel, parseDate, sourceName, stats, titles, type Issue } from '../data/mock';
-import { notifyLibrary, runCommand, useLibraryVersion } from '../data/store';
+import { notifyLibrary, runCommand, useDocumentTitle, useLibraryVersion } from '../data/store';
 
 type IssueView = 'list' | 'detailed' | 'grid';
 const readable = ['EPUB', 'PDF', 'CBZ', 'CBR', 'CB7'];
@@ -44,6 +44,7 @@ export default function TitleDetail() {
   useLibraryVersion();
   const { slug } = useParams();
   const title = titles.find((t) => t.slug === slug);
+  useDocumentTitle(title?.name ?? 'Title');
   const toast = useToast();
   const [, force] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);

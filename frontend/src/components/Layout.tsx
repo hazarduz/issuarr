@@ -142,21 +142,39 @@ function AccountMenu() {
 }
 
 function GlobalSearch() {
+  const libVersion = useLibraryVersion();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const base = serverInfo()?.urlBase ?? '';
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return [];
-    return titles.filter((t) => t.name.toLowerCase().includes(s) || t.publisher.toLowerCase().includes(s)).slice(0, 6);
-  }, [q]);
+    return titles
+      .filter(
+        (t) =>
+          t.name.toLowerCase().includes(s) ||
+          t.publisher.toLowerCase().includes(s) ||
+          t.tags.some((tag) => tag.toLowerCase().includes(s)) ||
+          t.issues.some((i) => i.number.toLowerCase().includes(s) || (i.title?.toLowerCase().includes(s) ?? false)),
+      )
+      .slice(0, 8);
+  }, [q, libVersion]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        ref.current?.focus();
+        ref.current?.select();
+        return;
+      }
+      const el = document.activeElement as HTMLElement | null;
+      const typing = el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing) {
         e.preventDefault();
         ref.current?.focus();
       }
@@ -178,7 +196,8 @@ function GlobalSearch() {
       <input
         ref={ref}
         value={q}
-        placeholder="Search your library"
+        placeholder="Search library, books, tags…"
+        aria-label="Search library"
         onChange={(e) => {
           setQ(e.target.value);
           setSel(0);
@@ -187,20 +206,30 @@ function GlobalSearch() {
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 120)}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') setSel((s) => Math.min(s + 1, results.length - 1));
-          if (e.key === 'ArrowUp') setSel((s) => Math.max(s - 1, 0));
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setSel((s) => Math.min(s + 1, Math.max(0, results.length - 1)));
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setSel((s) => Math.max(s - 1, 0));
+          }
           if (e.key === 'Enter' && results[sel]) go(results[sel].slug);
-          if (e.key === 'Escape') ref.current?.blur();
+          if (e.key === 'Escape') {
+            setOpen(false);
+            ref.current?.blur();
+          }
         }}
       />
       {!q && <kbd>/</kbd>}
       {open && q && (
         <div className="search-results">
-          {results.length === 0 && (
+          {results.length === 0 && canManage() && (
             <Link to={`/add?term=${encodeURIComponent(q)}`} style={{ padding: 8, display: 'block' }}>
               No matches. <span style={{ color: 'var(--accent)' }}>Search for "{q}" to add it →</span>
             </Link>
           )}
+          {results.length === 0 && !canManage() && <div className="muted" style={{ padding: 8 }}>No matches in library</div>}
           {results.map((t, i) => (
             <a
               key={t.id}
@@ -209,7 +238,7 @@ function GlobalSearch() {
                 e.preventDefault();
                 go(t.slug);
               }}
-              href={`/title/${t.slug}`}
+              href={`${base}/title/${t.slug}`}
             >
               <div className="thumb">
                 <Cover title={t} size="sm" />
@@ -217,7 +246,8 @@ function GlobalSearch() {
               <div>
                 <div style={{ fontWeight: 600 }}>{t.name}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-                  {kindLabel[t.kind]} · {t.publisher} · {t.year}
+                  {kindLabel[t.kind]}
+                  {t.publisher ? ` · ${t.publisher}` : ''} · {t.year}
                 </div>
               </div>
             </a>
@@ -275,7 +305,7 @@ export function Layout() {
   return (
     <div className="shell">
       <Link to="/" className="brand">
-        <img src="/logo.svg" alt="" />
+        <img src={`${serverInfo()?.urlBase ?? ''}/logo.svg`} alt="" />
         <span>
           Issu<span className="arr">arr</span>
         </span>
@@ -362,7 +392,7 @@ export function Layout() {
         })}
 
         <div className="sidebar-footer">
-          <div style={{ fontWeight: 600, color: 'var(--text)' }}>Issuarr v{serverInfo()?.version ?? '0.1.0'}</div>
+          <div style={{ fontWeight: 600, color: 'var(--text)' }}>Issuarr v{serverInfo()?.version ?? '0.2.0'}</div>
           <div className="row">
             <span>Library</span>
             <span>{titles.length} titles</span>

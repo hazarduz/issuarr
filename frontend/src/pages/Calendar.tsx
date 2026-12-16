@@ -6,13 +6,14 @@ import { Modal } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { calendarFeedUrl, isConnected } from '../data/api';
 import { iso, titles, today, type Issue, type Title } from '../data/mock';
-import { runCommand, useLibraryVersion } from '../data/store';
+import { runCommand, useDocumentTitle, useLibraryVersion } from '../data/store';
 
 const dows = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const key = iso;
 
 export default function Calendar() {
+  useDocumentTitle('Calendar');
   const libVersion = useLibraryVersion();
   const toast = useToast();
   const [feedOpen, setFeedOpen] = useState(false);

@@ -11,6 +11,7 @@ public interface IIssueRepository
     List<Issue> GetByTitleIncludingIgnored(int titleId);
 
     int CountIgnored(int titleId);
+    Dictionary<int, int> CountIgnoredByTitle();
     void RestoreIgnored(int titleId);
     List<Issue> All();
     Issue? Get(int id);
@@ -45,6 +46,13 @@ public class IssueRepository(IDatabase db) : IIssueRepository
     {
         using var conn = db.Open();
         return conn.ExecuteScalar<int>("SELECT COUNT(*) FROM Issues WHERE TitleId = @titleId AND Ignored = 1", new { titleId });
+    }
+
+    public Dictionary<int, int> CountIgnoredByTitle()
+    {
+        using var conn = db.Open();
+        return conn.Query<(int TitleId, int Count)>("SELECT TitleId, COUNT(*) AS Count FROM Issues WHERE Ignored = 1 GROUP BY TitleId")
+            .ToDictionary(x => x.TitleId, x => x.Count);
     }
 
     public void RestoreIgnored(int titleId)

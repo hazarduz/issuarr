@@ -27,16 +27,16 @@
 - [x] OPDS 1.2 catalog with page streaming
 - [x] KOReader progress sync server
 
-**Accounts**
+**Accounts & System**
 - [x] Forms/Basic login, local-network bypass, API key
 - [x] User accounts with invite links, Reader and Admin roles, per-user reading progress and KOReader sync
+- [x] Live application logs viewer and one-click SQLite + config backups
 
 ## Next
 - [ ] Editable quality profiles (currently four built-in profiles)
 - [ ] Tags to route titles to specific indexers / download clients
 - [ ] Issue packs (one release containing many issues)
 - [ ] Manual import of a folder of loose downloads
-- [ ] Logs page and backups of `/config`
 - [ ] Recycle bin for deleted files
 - [ ] Book series (e.g. Stormlight Archive) grouping on author pages
 - [ ] Per-user library restrictions (e.g. share only some titles with a reader)
